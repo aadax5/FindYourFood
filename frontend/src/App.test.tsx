@@ -1,0 +1,139 @@
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import App from "./App";
+import type { ComboRequest, ComboResponse } from "./types/combos";
+
+const location = { latitude: 20.2961, longitude: 85.8245 };
+const preset = { ...location, id: "bhubaneswar", name: "Bhubaneswar, Odisha" };
+
+function mockApi(source: "live" | "demo" = "demo", prices = [14300, 13000]) {
+  const fetcher = vi.fn(async (url: string, options?: RequestInit) => {
+    if (url.endsWith("/demo/areas")) return Response.json([preset]);
+    const body = JSON.parse(String(options?.body)) as ComboRequest;
+    const restaurants = [{
+      id: "r1", name: "Sample Lunch Room", distance_m: 220, source_url: null,
+    }];
+    const response: ComboResponse = {
+      source_mode: source,
+      notice: source === "demo" ? "Showing demo data." : "Restaurant data: IndiaRestros.",
+      demo_area: source === "demo" ? preset : null,
+      empty_reason: null,
+      results: prices.map((price, index) => ({
+        id: String(index), source_mode: source, total_paise: price, remaining_paise: 15000 - price,
+        restaurant_count: 1, restaurants, is_complete: true, missing_categories: [],
+        items: body.categories.map((category, itemIndex) => ({
+          id: category, category, restaurant_id: "r1", name: category,
+          price_paise: itemIndex === 0 ? price - (body.categories.length - 1) * 2000 : 2000,
+          menu_updated_at: null,
+        })),
+      })),
+      partial_results: [],
+      orderings: {
+        best_balanced: prices.map((_, index) => String(index)),
+        cheapest: prices.map((_, index) => index).sort((a, b) => prices[a] - prices[b]).map(String),
+      },
+      partial_orderings: {},
+    };
+    return Response.json(response);
+  });
+  vi.stubGlobal("fetch", fetcher);
+  return fetcher;
+}
+
+beforeEach(() => {
+  vi.stubGlobal("navigator", {
+    ...navigator,
+    geolocation: {
+      getCurrentPosition: vi.fn((_success, failure) => failure({ code: 1 })),
+    },
+  });
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+it("runs the demo without GPS and reorders the same results by price", async () => {
+  const fetcher = mockApi();
+  const user = userEvent.setup();
+  render(<App />);
+  await user.click(screen.getByRole("button", { name: "Try Demo" }));
+  expect(await screen.findByText("Demo data")).toBeTruthy();
+  expect(navigator.geolocation.getCurrentPosition).not.toHaveBeenCalled();
+  const body = JSON.parse(String(fetcher.mock.calls.find(([url]) => url.endsWith("/generate"))?.[1]?.body));
+  expect(body).toMatchObject({ source_mode: "demo", budget_inr: "150", location });
+  expect(within(screen.getAllByRole("article")[0]).getByText("₹7 left")).toBeTruthy();
+  await user.selectOptions(screen.getByLabelText("Sort by"), "cheapest");
+  const first = within(screen.getAllByRole("article")[0]);
+  expect(first.getByText("₹130")).toBeTruthy();
+  expect(first.getByText("₹20 left")).toBeTruthy();
+});
+
+it("allows manual coordinates after denial and reflects category and stop edits", async () => {
+  const fetcher = mockApi("live");
+  const user = userEvent.setup();
+  render(<App />);
+  await user.click(screen.getByRole("button", { name: "Use my location" }));
+  expect(await screen.findByText(/permission was denied/)).toBeTruthy();
+  await user.selectOptions(screen.getByLabelText("Search location"), "manual");
+  await user.type(screen.getByLabelText("Latitude"), "20.3");
+  await user.type(screen.getByLabelText("Longitude"), "85.8");
+  await user.click(screen.getByRole("button", { name: "Remove Dessert" }));
+  screen.getByRole("button", { name: /Reorder Drink/ }).focus();
+  await user.keyboard("{ArrowUp}");
+  await user.selectOptions(screen.getByLabelText("Category to add"), "snack");
+  await user.click(screen.getByText("Search options"));
+  await user.selectOptions(screen.getByLabelText("Maximum stops"), "1");
+  await user.selectOptions(screen.getByLabelText("Data source"), "live");
+  await user.click(screen.getByRole("button", { name: "Generate combos" }));
+  expect(await screen.findByText("Live provider data")).toBeTruthy();
+  const body = JSON.parse(String(fetcher.mock.calls.find(([url]) => url.endsWith("/generate"))?.[1]?.body));
+  expect(body).toMatchObject({
+    source_mode: "live", location: { latitude: 20.3, longitude: 85.8 },
+    categories: ["drink", "main_course", "snack"], max_restaurants: 1,
+  });
+});
+
+it("reveals five more ranked combos at a time and resets on sorting or searching", async () => {
+  const fetcher = mockApi("demo", Array.from({ length: 12 }, (_, index) => 14300 - 100 * index));
+  const user = userEvent.setup();
+  render(<App />);
+  await user.click(screen.getByRole("button", { name: "Try Demo" }));
+  expect(await screen.findAllByRole("article")).toHaveLength(5);
+  await user.click(screen.getByRole("button", { name: "See 5 more" }));
+  expect(screen.getAllByRole("article")).toHaveLength(10);
+  await user.click(screen.getByRole("button", { name: "See 2 more" }));
+  expect(screen.getAllByRole("article")).toHaveLength(12);
+  expect(screen.queryByRole("button", { name: /See .* more/ })).toBeNull();
+  await user.selectOptions(screen.getByLabelText("Sort by"), "cheapest");
+  expect(screen.getAllByRole("article")).toHaveLength(5);
+  expect(within(screen.getAllByRole("article")[0]).getByText("₹132")).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "See 5 more" }));
+  expect(fetcher.mock.calls.filter(([url]) => url.endsWith("/generate"))).toHaveLength(1);
+  await user.click(screen.getByRole("button", { name: "Generate combos" }));
+  expect(await screen.findAllByRole("article")).toHaveLength(5);
+});
+
+it("commits a touch drag on release and preserves the previous order on cancellation", async () => {
+  const fetcher = mockApi();
+  const user = userEvent.setup();
+  render(<App />);
+  const handle = screen.getByRole("button", { name: /Reorder Main course/ });
+  const row = within(screen.getByRole("group", { name: "Meal categories" })).getAllByRole("listitem")[0];
+  vi.spyOn(row, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 100, 240, 44));
+  Object.defineProperty(handle, "setPointerCapture", { value: vi.fn() });
+  const touch = { isPrimary: true, pointerType: "touch", pointerId: 2, button: 0 };
+  fireEvent.pointerDown(handle, { ...touch, clientY: 122 });
+  fireEvent.pointerMove(handle, { ...touch, clientY: 211 });
+  fireEvent.pointerCancel(handle, touch);
+  expect(handle.getAttribute("aria-label")).toContain("position 1");
+  fireEvent.pointerDown(handle, { ...touch, clientY: 122 });
+  fireEvent.pointerMove(handle, { ...touch, clientY: 211 });
+  fireEvent.pointerUp(handle, { ...touch, clientY: 211 });
+  expect(handle.getAttribute("aria-label")).toContain("position 3");
+  await user.click(screen.getByRole("button", { name: "Try Demo" }));
+  const call = fetcher.mock.calls.find(([url]) => url.endsWith("/generate"));
+  expect(JSON.parse(String(call?.[1]?.body)).categories).toEqual(["dessert", "drink", "main_course"]);
+});
