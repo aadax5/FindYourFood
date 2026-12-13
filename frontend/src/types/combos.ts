@@ -45,6 +45,9 @@ export interface ComboRequest {
 export interface Restaurant {
   id: string;
   name: string;
+  latitude: number | null;
+  longitude: number | null;
+  address: string | null;
   distance_m: number | null;
   source_url: string | null;
 }
@@ -74,9 +77,18 @@ export interface ComboResponse {
   source_mode: DataSource;
   notice: string;
   demo_area: DemoArea | null;
+  restaurants: Restaurant[];
+  search_location: Coordinates;
+  lowest_prices_paise: Record<string, number>;
   results: Combo[];
   partial_results: Combo[];
   orderings: Partial<Record<Ranking, string[]>>;
   partial_orderings: Partial<Record<Ranking, string[]>>;
   empty_reason: string | null;
+}
+
+export interface WalkingRoute {
+  distance_m: number;
+  duration_s: number;
+  path: Coordinates[];
 }

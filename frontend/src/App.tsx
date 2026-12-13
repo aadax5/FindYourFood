@@ -47,7 +47,10 @@ export default function App() {
   const geoRevision = useRef(0);
 
   useEffect(() => {
-    if (response) resultsHeading.current?.focus();
+    if (response) {
+      resultsHeading.current?.focus({ preventScroll: true });
+      resultsHeading.current?.scrollIntoView?.({ block: "start" });
+    }
   }, [response]);
 
   useEffect(() => {
@@ -168,38 +171,38 @@ export default function App() {
             <h2>Build your combo</h2>
             <fieldset className={styles.formFields} disabled={loading}>
               <div className={styles.searchFields}>
-              <div className={styles.field}>
-                <label htmlFor="budget">Your budget</label>
-                <div className={styles.budgetInput}>
-                  <span aria-hidden="true">₹</span>
-                  <input id="budget" inputMode="decimal" value={budget}
-                    onChange={(event) => setBudget(event.target.value)} aria-label="Your budget in rupees" />
-                </div>
-              </div>
-              <div className={styles.field}>
-                <label htmlFor="location">Search location</label>
-                <select id="location" value={locationChoice} onChange={(event) => chooseLocation(event.target.value)}>
-                  <option value="">Choose a location</option>
-                  {areas.map((area) => <option key={area.id} value={area.id}>{area.name} (preset)</option>)}
-                  {device && <option value="device">Current device location</option>}
-                  <option value="manual">Enter coordinates manually</option>
-                </select>
-                <button type="button" className={styles.locationButton} disabled={locating} onClick={useDeviceLocation}>
-                  <span aria-hidden="true">◎</span> {locating ? "Finding location…" : "Use my location"}
-                </button>
-                {locationMessage && <p className={styles.muted} role="status">{locationMessage}</p>}
-                {(locationChoice === "device" || locationChoice === "manual") && source !== "demo" && (
-                  <p className={styles.muted}>Live searches share the selected coordinates with IndiaRestros.</p>
-                )}
-                {locationChoice === "manual" && (
-                  <div className={styles.twoColumns}>
-                    <label>Latitude<input value={latitude} placeholder="20.2961" inputMode="decimal"
-                      onChange={(event) => setLatitude(event.target.value)} /></label>
-                    <label>Longitude<input value={longitude} placeholder="85.8245" inputMode="decimal"
-                      onChange={(event) => setLongitude(event.target.value)} /></label>
+                <div className={styles.field}>
+                  <label htmlFor="budget">Your budget</label>
+                  <div className={styles.budgetInput}>
+                    <span aria-hidden="true">₹</span>
+                    <input id="budget" inputMode="decimal" value={budget}
+                      onChange={(event) => setBudget(event.target.value)} aria-label="Your budget in rupees" />
                   </div>
-                )}
-              </div>
+                </div>
+                <div className={styles.field}>
+                  <label htmlFor="location">Search location</label>
+                  <select id="location" value={locationChoice} onChange={(event) => chooseLocation(event.target.value)}>
+                    <option value="">Choose a location</option>
+                    {areas.map((area) => <option key={area.id} value={area.id}>{area.name} (preset)</option>)}
+                    {device && <option value="device">Current device location</option>}
+                    <option value="manual">Enter coordinates manually</option>
+                  </select>
+                  <button type="button" className={styles.locationButton} disabled={locating} onClick={useDeviceLocation}>
+                    <span aria-hidden="true">◎</span> {locating ? "Finding location…" : "Use my location"}
+                  </button>
+                  {locationMessage && <p className={styles.muted} role="status">{locationMessage}</p>}
+                  {(locationChoice === "device" || locationChoice === "manual") && source !== "demo" && (
+                    <p className={styles.muted}>Live searches share the selected coordinates with IndiaRestros.</p>
+                  )}
+                  {locationChoice === "manual" && (
+                    <div className={styles.twoColumns}>
+                      <label>Latitude<input value={latitude} placeholder="20.2961" inputMode="decimal"
+                        onChange={(event) => setLatitude(event.target.value)} /></label>
+                      <label>Longitude<input value={longitude} placeholder="85.8245" inputMode="decimal"
+                        onChange={(event) => setLongitude(event.target.value)} /></label>
+                    </div>
+                  )}
+                </div>
               </div>
               <CategoryEditor value={categories} onChange={setCategories} />
               <details className={styles.filters}>

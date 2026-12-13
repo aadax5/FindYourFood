@@ -38,6 +38,10 @@ def test_demo_combos_and_rankings(demo):
     response = request_combos(demo, dietary_preference="vegetarian").json()
     combos = response["results"]
     assert response["source_mode"] == "demo"
+    assert len(response["restaurants"]) == 6
+    assert any(r["id"] == "demo-empty" for r in response["restaurants"])
+    assert "demo-empty" not in response["lowest_prices_paise"]
+    assert response["lowest_prices_paise"]["demo-rice-counter"] == 1800
     assert {combo["restaurant_count"] for combo in combos} == {1, 2}
     assert len({combo["id"] for combo in combos}) == len(combos)
     for combo in combos:

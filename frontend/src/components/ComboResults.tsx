@@ -1,5 +1,7 @@
-import { useState } from "react";
-import { categoryLabels, rankings, type Combo, type ComboResponse, type Ranking } from "../types/combos";
+import { useCallback, useRef, useState } from "react";
+import { categoryLabels, rankings, type Combo, type ComboResponse, type Ranking, type Restaurant } from "../types/combos";
+import { pinInfo, RestaurantMap } from "./RestaurantMap";
+import mapStyles from "../map.module.css";
 import styles from "../styles.module.css";
 
 const money = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", minimumFractionDigits: 0 });
@@ -17,9 +19,11 @@ function formatDistance(distance: number | null) {
   return distance < 1000 ? `≈ ${distance} m` : `≈ ${(distance / 1000).toFixed(1)} km`;
 }
 
-function ComboCard({ combo, ranking, top }: { combo: Combo; ranking: Ranking; top: boolean }) {
+function ComboCard({ combo, ranking, top, selected, onSelect }: {
+  combo: Combo; ranking: Ranking; top: boolean; selected: boolean; onSelect: () => void;
+}) {
   return (
-    <article className={styles.combo}>
+    <article className={styles.combo} data-selected={selected}>
       <header className={styles.comboHeader}>
         <div>
           <p className={styles.resultLabel}>
@@ -30,6 +34,10 @@ function ComboCard({ combo, ranking, top }: { combo: Combo; ranking: Ranking; to
         </div>
         <span className={styles.stopPill}>{combo.restaurant_count} {combo.restaurant_count === 1 ? "stop" : "stops"}</span>
       </header>
+      <button type="button" className={mapStyles.comboChoice} aria-pressed={selected} onClick={onSelect}>
+        {combo.items.map((item) => item.name).join(" · ")}
+      </button>
+      {selected && <>
       {combo.missing_categories.length > 0 && <p className={styles.muted}>
         Missing {combo.missing_categories.map((category) => categoryLabels[category]).join(", ")}
       </p>}
@@ -63,6 +71,7 @@ function ComboCard({ combo, ranking, top }: { combo: Combo; ranking: Ranking; to
         </section>
       ))}
       {combo.restaurant_count > 1 && <p className={styles.separate}>Plan for separate visits or orders.</p>}
+      </>}
     </article>
   );
 }
@@ -70,11 +79,22 @@ function ComboCard({ combo, ranking, top }: { combo: Combo; ranking: Ranking; to
 export function ComboResults({ response }: { response: ComboResponse }) {
   const [ranking, setRanking] = useState<Ranking>("best_balanced");
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [inspected, setInspected] = useState<Restaurant | null>(null);
+  const sidebar = useRef<HTMLElement>(null);
+  const inspect = useCallback((restaurant: Restaurant | null) => {
+    if (sidebar.current) sidebar.current.scrollTop = 0;
+    setInspected(restaurant);
+    setSelectedId(null);
+    setVisibleCount(PAGE_SIZE);
+  }, []);
   const partial = response.results.length === 0 && response.partial_results.length > 0;
   const combos = partial ? response.partial_results : response.results;
   const orders = partial ? response.partial_orderings : response.orderings;
   const byId = new Map(combos.map((combo) => [combo.id, combo]));
-  const ordered = (orders[ranking] ?? []).map((id) => byId.get(id)).filter((combo) => combo !== undefined);
+  const ordered = (orders[ranking] ?? []).map((id) => byId.get(id))
+    .filter((combo): combo is Combo => !!combo && (!inspected || combo.restaurants.some((r) => r.id === inspected.id)));
+  const selected = ordered.find((combo) => combo.id === selectedId) ?? ordered[0];
 
   return (
     <>
@@ -82,6 +102,19 @@ export function ComboResults({ response }: { response: ComboResponse }) {
         <strong>{response.source_mode === "demo" ? "Demo data" : "Live provider data"}</strong>
         <span>{response.notice}</span>
       </div>
+      <div className={mapStyles.explorer}>
+        {response.restaurants && response.search_location
+          ? <RestaurantMap response={response} selected={selected} inspected={inspected} onInspect={inspect} />
+          : <p>Generate combos again to load the restaurant map.</p>}
+        <aside ref={sidebar} className={mapStyles.sidebar} aria-label="Restaurant and combo details">
+        {inspected && <section className={mapStyles.inspector}>
+          <button type="button" onClick={() => inspect(null)}>← All restaurants</button>
+          <h3>{inspected.name}</h3>
+          <p>{pinInfo(inspected, response.lowest_prices_paise)}</p>
+          {inspected.address && <p>{inspected.address}</p>}
+          {inspected.source_url && <a href={inspected.source_url} target="_blank" rel="noreferrer">IndiaRestros listing ↗</a>}
+          {!ordered.length && <p>No returned combos include this restaurant.</p>}
+        </section>}
       {response.empty_reason && (
         <div className={styles.empty}>
           <h3>No complete combos found</h3>
@@ -89,12 +122,13 @@ export function ComboResults({ response }: { response: ComboResponse }) {
           <p>Try a higher budget, wider radius, another stop, or fewer categories.</p>
         </div>
       )}
-      {combos.length > 0 && (
+      {ordered.length > 0 && (
         <>
           <div className={styles.sort}>
             <label htmlFor="ranking">Sort by</label>
             <select id="ranking" value={ranking} onChange={(event) => {
               setRanking(event.target.value as Ranking);
+              setSelectedId(null);
               setVisibleCount(PAGE_SIZE);
             }}>
               {Object.entries(rankings).map(([id, label]) => <option value={id} key={id}>{label}</option>)}
@@ -102,10 +136,10 @@ export function ComboResults({ response }: { response: ComboResponse }) {
             <p>{rankDescriptions[ranking]}</p>
           </div>
           {partial && <h3 className={styles.partialHeading}>Partial combos</h3>}
-          <p className={styles.resultNote}>Item subtotals exclude taxes, delivery, travel, and minimum-order fees. Distances are straight-line estimates.</p>
-          <div className={styles.cards}>
+          <div className={mapStyles.comboList}>
             {ordered.slice(0, visibleCount).map((combo, index) => (
-              <ComboCard key={combo.id} combo={combo} top={index === 0} ranking={ranking} />
+              <ComboCard key={combo.id} combo={combo} top={index === 0} ranking={ranking}
+                selected={selected?.id === combo.id} onSelect={() => setSelectedId(combo.id)} />
             ))}
           </div>
           <div className={styles.paging}>
@@ -116,8 +150,11 @@ export function ComboResults({ response }: { response: ComboResponse }) {
               </button>
             )}
           </div>
+          <p className={styles.resultNote}>Item subtotals exclude taxes, delivery, travel and order fees. Pin distances are straight-line estimates.</p>
         </>
       )}
+        </aside>
+      </div>
     </>
   );
 }

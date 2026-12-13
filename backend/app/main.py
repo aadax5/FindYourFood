@@ -10,6 +10,7 @@ from app.core.config import Settings
 from app.providers.demo import DemoProvider
 from app.providers.indiarestros import IndiaRestros
 from app.services.discovery import DiscoveryService
+from app.services.walking import WalkingService
 
 
 def create_app(settings: Settings | None = None, transport: httpx.AsyncBaseTransport | None = None) -> FastAPI:
@@ -25,6 +26,7 @@ def create_app(settings: Settings | None = None, transport: httpx.AsyncBaseTrans
             app.state.discovery = DiscoveryService(
                 IndiaRestros(client, settings.cache_ttl), DemoProvider(), settings.mode, settings.demo_fallback,
             )
+            app.state.walking = WalkingService(client, settings.walking_url)
             yield
 
     app = FastAPI(title="BudgetBite", version="0.1.0", lifespan=lifespan)

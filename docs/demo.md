@@ -14,4 +14,6 @@ The adapter checks up to two nearby pages and fetches menus for at most 12 resta
 
 ## Browser verification
 
+For the laptop map, choose **Try Demo** and hover over a pin to see its price information. Select a restaurant to filter the sidebar, or choose **All restaurants** to restore the list. Sort by **Cheapest** at ₹150 and choose **Show walking route** to see the path between Sample Roll Kitchen and Sample Rice Counter. The street layer and sample pins work offline. Walking directions require access to the routing service.
+
 The presentation flow was checked in Chromium at 1280 px and 390 px. The desktop capture shows the ₹116 two-stop result grouped by restaurant. The mobile capture shows the one-stop filter and the result area after regeneration. Both captures are in the implementation chat.

@@ -14,6 +14,7 @@ class Settings(BaseModel):
     user_agent: str = "BudgetBite/0.1"
     cache_ttl: int = Field(default=3600, ge=0)
     demo_fallback: bool = True
+    walking_url: str = "https://routing.openstreetmap.de/routed-foot"
 
     @classmethod
     def load(cls) -> "Settings":
@@ -29,4 +30,5 @@ class Settings(BaseModel):
             user_agent=os.getenv("INDIARESTROS_USER_AGENT", defaults.user_agent),
             cache_ttl=os.getenv("CACHE_TTL_SECONDS", str(defaults.cache_ttl)),
             demo_fallback=os.getenv("DEMO_FALLBACK_ENABLED", "true"),
+            walking_url=os.getenv("WALKING_ROUTER_BASE_URL", defaults.walking_url),
         )

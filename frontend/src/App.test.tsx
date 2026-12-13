@@ -10,14 +10,18 @@ const preset = { ...location, id: "bhubaneswar", name: "Bhubaneswar, Odisha" };
 function mockApi(source: "live" | "demo" = "demo", prices = [14300, 13000]) {
   const fetcher = vi.fn(async (url: string, options?: RequestInit) => {
     if (url.endsWith("/demo/areas")) return Response.json([preset]);
+    if (url.endsWith("/maps/bhubaneswar.json")) return Response.json({ type: "FeatureCollection", features: [], labels: [] });
     const body = JSON.parse(String(options?.body)) as ComboRequest;
     const restaurants = [{
       id: "r1", name: "Sample Lunch Room", distance_m: 220, source_url: null,
+      latitude: 20.3, longitude: 85.82, address: null,
     }];
     const response: ComboResponse = {
       source_mode: source,
       notice: source === "demo" ? "Showing demo data." : "Restaurant data: IndiaRestros.",
       demo_area: source === "demo" ? preset : null,
+      restaurants: [...restaurants, { ...restaurants[0], id: "r2", name: "Sample Empty Diner", longitude: 85.83 }],
+      search_location: location, lowest_prices_paise: { r1: 2000 },
       empty_reason: null,
       results: prices.map((price, index) => ({
         id: String(index), source_mode: source, total_paise: price, remaining_paise: 15000 - price,
@@ -53,6 +57,22 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+});
+
+it("inspects a mapped restaurant without a priced menu and restores all ranked combos", async () => {
+  mockApi();
+  const user = userEvent.setup();
+  render(<App />);
+  await user.click(screen.getByRole("button", { name: "Try Demo" }));
+  const pin = await screen.findByRole("button", { name: "Sample Empty Diner" });
+  fireEvent.mouseOver(pin);
+  expect(await screen.findByRole("tooltip")).toBeTruthy();
+  fireEvent.keyPress(pin, { key: "Enter", keyCode: 13, charCode: 13 });
+  const sidebar = within(screen.getByRole("complementary", { name: "Restaurant and combo details" }));
+  expect(sidebar.getByText(/No confirmed prices/)).toBeTruthy();
+  expect(sidebar.queryAllByRole("article")).toHaveLength(0);
+  await user.click(sidebar.getByRole("button", { name: /All restaurants/ }));
+  expect(sidebar.getAllByRole("article")).toHaveLength(2);
 });
 
 it("runs the demo without GPS and reorders the same results by price", async () => {

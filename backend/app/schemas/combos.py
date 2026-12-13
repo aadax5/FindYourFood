@@ -89,6 +89,8 @@ class ComboResponse(BaseModel):
     source_mode: DataSource
     notice: str | None = None
     search_location: Location
+    restaurants: list[Restaurant]
+    lowest_prices_paise: dict[str, int]
     demo_area: DemoArea | None = None
     budget_paise: int
     results: list[Combo]

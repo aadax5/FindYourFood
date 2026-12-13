@@ -169,7 +169,7 @@ flowchart TD
 | Data access | SQLAlchemy or lightweight repository functions | Persistence boundary; avoid unnecessary complexity |
 | HTTP client | `httpx` | Async provider requests, timeout and error handling |
 | Testing | `pytest` + FastAPI TestClient; Vitest/React Testing Library | Unit, API and UI tests |
-| Maps (optional) | Leaflet + OpenStreetMap tiles | Map display in a later MVP iteration |
+| Maps | Leaflet, OpenStreetMap and OSRM | Nearby pins, local demo streets, and optional walking routes between selected stops |
 
 Keep the first implementation deliberately small. Do not add authentication, Redis, Docker orchestration or a separate microservice unless implementation needs demonstrate a reason.
 
@@ -233,7 +233,8 @@ For the MVP, do not mix live and mock items in a single combo. Mixing sources ca
 - Provide manual location selection or preset demo areas as a fallback.
 - Pass coordinates to the backend for nearby searches; do not store precise user coordinates by default.
 - Distances from the provider or calculated from coordinates are proximity estimates. Label them accordingly.
-- A map is optional for the first working version. If Leaflet/OpenStreetMap is used, show OpenStreetMap attribution and follow the tile provider's usage policy.
+- Laptop results show a pannable map and a ranked combo sidebar. Hover over a pin for distance and available prices. Click it to inspect the restaurant and matching combos. Overlapping pins open a list of nearby restaurants.
+- Select a multi-stop combo and choose **Show walking route** to request a street-following route in meal order. FastAPI submits only restaurant coordinates to the FOSSGIS pedestrian router. The demo street layer is bundled locally. Live tiles and walking directions need internet access.
 - Do not build production functionality on the public Nominatim service without deliberately reviewing its usage policy, rate limits and caching requirements. A manual demo-area selector is enough for the first demo.
 
 ## Data model
@@ -757,7 +758,7 @@ Known limitations for the MVP:
 
 - Restaurant/menu coverage varies by locality and provider.
 - Menu prices can be stale and availability can change.
-- Distances are proximity estimates; they are not route distances or travel times.
+- Restaurant pin distances are straight-line estimates from the search origin. The optional walking overlay shows the routing provider’s path length and approximate duration.
 - Multi-restaurant combos may involve separate visits, orders, taxes or delivery fees.
 - Dietary labels can be missing or inaccurate; unknown values must be presented carefully.
 - A public API without an SLA cannot be the sole dependency for a live presentation.
@@ -765,7 +766,7 @@ Known limitations for the MVP:
 Possible future improvements:
 
 - Add another licensed menu-data provider if local coverage is inadequate.
-- Add a map and route-aware stop ordering.
+- Optimise stop order using walking distances.
 - Estimate delivery fees or travel cost only when a reliable data source exists.
 - Add more categories, cuisine filters and portion-size preferences.
 - Let users save preferred combo structures.

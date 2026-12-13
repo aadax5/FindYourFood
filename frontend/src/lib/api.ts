@@ -1,4 +1,4 @@
-import type { ComboRequest, ComboResponse, DemoArea } from "../types/combos";
+import type { ComboRequest, ComboResponse, Coordinates, DemoArea, WalkingRoute } from "../types/combos";
 
 const baseUrl = (import.meta.env.VITE_API_BASE_URL || "/api/v1").replace(/\/$/, "");
 
@@ -13,6 +13,13 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
 
 export function getDemoAreas(signal?: AbortSignal) {
   return request<DemoArea[]>("/demo/areas", { signal });
+}
+
+export function getWalkingRoute(stops: Coordinates[], signal: AbortSignal) {
+  return request<WalkingRoute>("/routes/walking", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ stops }), signal,
+  });
 }
 
 export function generateCombos(body: ComboRequest) {

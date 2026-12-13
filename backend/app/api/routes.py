@@ -6,6 +6,7 @@ from app.providers.base import ProviderError, RateLimited
 from app.schemas.combos import ComboRequest, ComboResponse, DemoArea, NearbyQuery, NearbyResponse
 from app.services.combos import generate
 from app.services.discovery import DiscoveryService
+from app.services.walking import WalkingRequest, WalkingRoute
 
 router = APIRouter(prefix="/api/v1")
 
@@ -59,8 +60,19 @@ async def combos(body: ComboRequest, request: Request):
     results, partial, orders, partial_orders, reason = generate(
         body, data.source, data.restaurants, data.items,
     )
+    lowest_prices = {}
+    for item in data.items:
+        price = item.price_paise
+        if price is not None and price < lowest_prices.get(item.restaurant_id, float("inf")):
+            lowest_prices[item.restaurant_id] = price
     return ComboResponse(
         source_mode=data.source, notice=data.notice, search_location=data.location,
+        restaurants=data.restaurants, lowest_prices_paise=lowest_prices,
         demo_area=data.demo_area, budget_paise=body.budget_paise, results=results,
         partial_results=partial, orderings=orders, partial_orderings=partial_orders, empty_reason=reason,
     )
+
+
+@router.post("/routes/walking", response_model=WalkingRoute)
+async def walking_route(body: WalkingRequest, request: Request):
+    return await request.app.state.walking.route(body.stops)

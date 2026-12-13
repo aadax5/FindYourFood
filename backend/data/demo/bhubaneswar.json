@@ -45,8 +45,8 @@
     {
       "id": "demo-roll-kitchen",
       "name": "Sample Roll Kitchen",
-      "latitude": 20.2912,
-      "longitude": 85.8311,
+      "latitude": 20.293238,
+      "longitude": 85.830770,
       "items": [
         ["main_course", "Egg roll", 6900, false],
         ["main_course", "Paneer kathi roll", 8400, true],
