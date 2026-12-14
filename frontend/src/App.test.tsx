@@ -7,7 +7,11 @@ import type { ComboRequest, ComboResponse } from "./types/combos";
 const location = { latitude: 20.2961, longitude: 85.8245 };
 const preset = { ...location, id: "bhubaneswar", name: "Bhubaneswar, Odisha" };
 
-function mockApi(source: "live" | "demo" = "demo", prices = [14300, 13000]) {
+function mockApi(
+  source: "live" | "demo" = "demo",
+  prices = [14300, 13000],
+  { cluster = false, walking = true } = {},
+) {
   const fetcher = vi.fn(async (url: string, options?: RequestInit) => {
     if (url.endsWith("/demo/areas")) return Response.json([preset]);
     if (url.endsWith("/maps/bhubaneswar.json")) return Response.json({ type: "FeatureCollection", features: [], labels: [] });
@@ -20,9 +24,10 @@ function mockApi(source: "live" | "demo" = "demo", prices = [14300, 13000]) {
       source_mode: source,
       notice: source === "demo" ? "Showing demo data." : "Restaurant data: IndiaRestros.",
       demo_area: source === "demo" ? preset : null,
-      restaurants: [...restaurants, { ...restaurants[0], id: "r2", name: "Sample Empty Diner", longitude: 85.83 }],
+      restaurants: [...restaurants, { ...restaurants[0], id: "r2", name: "Sample Empty Diner", longitude: cluster ? 85.82 : 85.83 }],
       search_location: location, lowest_prices_paise: { r1: 2000 },
       empty_reason: null,
+      walking_routes_enabled: walking,
       results: prices.map((price, index) => ({
         id: String(index), source_mode: source, total_paise: price, remaining_paise: 15000 - price,
         restaurant_count: 1, restaurants, is_complete: true, missing_categories: [],
@@ -67,12 +72,75 @@ it("inspects a mapped restaurant without a priced menu and restores all ranked c
   const pin = await screen.findByRole("button", { name: "Sample Empty Diner" });
   fireEvent.mouseOver(pin);
   expect(await screen.findByRole("tooltip")).toBeTruthy();
-  fireEvent.keyPress(pin, { key: "Enter", keyCode: 13, charCode: 13 });
+  pin.focus();
+  await user.keyboard("{Enter}");
   const sidebar = within(screen.getByRole("complementary", { name: "Restaurant and combo details" }));
   expect(sidebar.getByText(/No confirmed prices/)).toBeTruthy();
   expect(sidebar.queryAllByRole("article")).toHaveLength(0);
   await user.click(sidebar.getByRole("button", { name: /All restaurants/ }));
   expect(sidebar.getAllByRole("article")).toHaveLength(2);
+});
+
+it("tabs to a cluster, opens it with Space and Enter, and restores focus on Escape", async () => {
+  mockApi("demo", undefined, { cluster: true });
+  const user = userEvent.setup();
+  render(<App />);
+  await user.click(screen.getByRole("button", { name: "Try Demo" }));
+  const cluster = await screen.findByRole("button", { name: "2 nearby restaurants" });
+  screen.getByLabelText("Nearby restaurant locations").focus();
+  await user.tab();
+  expect(document.activeElement).toBe(cluster);
+  await user.keyboard(" ");
+  expect(cluster.getAttribute("aria-expanded")).toBe("true");
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "Sample Lunch Room" }));
+  await user.keyboard("{Escape}");
+  expect(cluster.getAttribute("aria-expanded")).toBe("false");
+  expect(document.activeElement).toBe(cluster);
+  await user.keyboard("{Enter}");
+  await user.tab();
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "Sample Empty Diner" }));
+  await user.keyboard("{Enter}");
+  const sidebar = within(screen.getByRole("complementary", { name: "Restaurant and combo details" }));
+  expect(sidebar.getByText(/No confirmed prices/)).toBeTruthy();
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "2 nearby restaurants" }));
+});
+
+it("keeps the budget for an explicit retry when the host returns a wake-up page", async () => {
+  const realFetch = mockApi("demo", undefined, { walking: false }).getMockImplementation()!;
+  const posted: ComboRequest[] = [];
+  vi.stubGlobal("fetch", vi.fn((url: string, options?: RequestInit) => {
+    if (url.endsWith("/generate")) {
+      posted.push(JSON.parse(String(options?.body)));
+      if (posted.length === 1) return Promise.resolve(new Response("<html>Starting</html>", { status: 503 }));
+    }
+    return realFetch(url, options);
+  }));
+  const user = userEvent.setup();
+  render(<App />);
+  const budget = screen.getByRole("textbox", { name: "Your budget in rupees" });
+  await user.clear(budget);
+  await user.type(budget, "175");
+  await user.click(screen.getByRole("button", { name: "Try Demo" }));
+  expect((await screen.findByRole("alert")).textContent).toContain("waking up");
+  expect(posted).toHaveLength(1);
+  await user.click(screen.getByRole("button", { name: "Retry search" }));
+  expect(await screen.findByText("Demo data")).toBeTruthy();
+  expect(posted).toHaveLength(2);
+  expect(posted[1]).toEqual(posted[0]);
+  expect(posted[1].budget_inr).toBe("175");
+  expect(screen.getByText("Walking directions are disabled on this deployment.")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Show walking route" })).toBeNull();
+});
+
+it("offers a separate retry if preset locations fail to load", async () => {
+  const fetcher = mockApi();
+  fetcher.mockRejectedValueOnce(new TypeError("Network unavailable"));
+  const user = userEvent.setup();
+  render(<App />);
+  expect((await screen.findByRole("alert")).textContent).toContain("couldn’t reach the server");
+  await user.click(screen.getByRole("button", { name: "Retry preset locations" }));
+  expect(await screen.findByRole("option", { name: /Bhubaneswar/ })).toBeTruthy();
+  expect(screen.queryByRole("alert")).toBeNull();
 });
 
 it("runs the demo without GPS and reorders the same results by price", async () => {

@@ -98,3 +98,4 @@ class ComboResponse(BaseModel):
     orderings: dict[Ranking, list[str]]
     partial_orderings: dict[Ranking, list[str]]
     empty_reason: str | None = None
+    walking_routes_enabled: bool = True

@@ -62,7 +62,7 @@ class DiscoveryService:
     async def discover(
         self, location: Location, radius_m: int, mode: SourceMode | None, request: ComboRequest | None = None,
     ) -> Discovery:
-        mode = mode or self.mode
+        mode = "demo" if self.mode == "demo" else mode or self.mode
         menus = request is not None
         if mode == "demo":
             return await self.load("demo", location, radius_m, menus)

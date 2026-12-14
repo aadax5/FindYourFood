@@ -1,8 +1,11 @@
+import asyncio
+
 import httpx
 import pytest
 from fastapi.testclient import TestClient
 
 from app.main import create_app
+from app.services import walking
 
 STOPS = [
     {"latitude": 20.2985, "longitude": 85.8240},
@@ -47,3 +50,22 @@ def test_route_failures_do_not_produce_a_line(code, payload, expected):
         result = client.post("/api/v1/routes/walking", json={"stops": STOPS[:2]})
         assert result.status_code == expected
         assert "path" not in result.json()
+
+
+def test_walking_wall_clock_deadline_returns_service_unavailable(monkeypatch):
+    monkeypatch.setattr(walking, "REQUEST_TIMEOUT_SECONDS", 0)
+
+    async def slow_provider(request):
+        await asyncio.sleep(10)
+
+    with TestClient(create_app(transport=httpx.MockTransport(slow_provider))) as client:
+        result = client.post("/api/v1/routes/walking", json={"stops": STOPS[:2]})
+        assert result.status_code == 503
+
+
+def test_walking_reports_upstream_retry_after():
+    transport = httpx.MockTransport(lambda request: httpx.Response(429, headers={"Retry-After": "17"}))
+    with TestClient(create_app(transport=transport)) as client:
+        result = client.post("/api/v1/routes/walking", json={"stops": STOPS[:2]})
+        assert result.status_code == 429
+        assert result.headers["Retry-After"] == "17"

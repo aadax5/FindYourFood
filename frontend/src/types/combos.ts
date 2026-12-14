@@ -85,6 +85,7 @@ export interface ComboResponse {
   orderings: Partial<Record<Ranking, string[]>>;
   partial_orderings: Partial<Record<Ranking, string[]>>;
   empty_reason: string | null;
+  walking_routes_enabled?: boolean;
 }
 
 export interface WalkingRoute {

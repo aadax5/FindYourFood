@@ -1,4 +1,6 @@
-from math import asin, cos, radians, sin, sqrt
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
+from math import asin, ceil, cos, radians, sin, sqrt
 from typing import Protocol
 
 from app.models.menu import MenuItem, Restaurant
@@ -18,6 +20,17 @@ class RateLimited(ProviderError):
 class RestaurantProvider(Protocol):
     async def search_restaurants(self, location: Location, radius_m: int) -> list[Restaurant]: ...
     async def get_menu_items(self, restaurant: Restaurant) -> list[MenuItem]: ...
+
+
+def retry_seconds(header: str) -> int:
+    try:
+        return max(1, int(header))
+    except ValueError:
+        try:
+            retry_at = parsedate_to_datetime(header)
+            return max(1, ceil((retry_at - datetime.now(timezone.utc)).total_seconds()))
+        except (ValueError, TypeError, OverflowError):
+            return 60
 
 
 def distance_m(location: Location, latitude: float, longitude: float) -> int:

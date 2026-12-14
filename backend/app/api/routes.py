@@ -70,9 +70,13 @@ async def combos(body: ComboRequest, request: Request):
         restaurants=data.restaurants, lowest_prices_paise=lowest_prices,
         demo_area=data.demo_area, budget_paise=body.budget_paise, results=results,
         partial_results=partial, orderings=orders, partial_orderings=partial_orders, empty_reason=reason,
+        walking_routes_enabled=request.app.state.walking is not None,
     )
 
 
 @router.post("/routes/walking", response_model=WalkingRoute)
 async def walking_route(body: WalkingRequest, request: Request):
-    return await request.app.state.walking.route(body.stops)
+    walking = request.app.state.walking
+    if walking is None:
+        raise HTTPException(status_code=403, detail="Walking directions are disabled on this deployment.")
+    return await walking.route(body.stops)

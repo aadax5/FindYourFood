@@ -3,7 +3,6 @@ import re
 from collections import OrderedDict, deque
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
-from email.utils import parsedate_to_datetime
 from hashlib import sha256
 from math import ceil
 from time import monotonic
@@ -13,11 +12,12 @@ import httpx
 from pydantic import HttpUrl, TypeAdapter, ValidationError
 
 from app.models.menu import Category, MenuItem, Restaurant
-from app.providers.base import ProviderError, RateLimited, distance_m
+from app.providers.base import ProviderError, RateLimited, distance_m, retry_seconds
 from app.schemas.combos import Location
 
 PAGE_SIZE = 12
 MAX_PAGES = 2
+REQUEST_TIMEOUT_SECONDS = 3
 ALIASES: dict[Category, tuple[str, ...]] = {
     "dessert": ("dessert", "desserts", "brownie", "ice cream", "kheer", "gulab jamun", "sweets", "rasagola"),
     "drink": ("drink", "drinks", "beverage", "beverages", "tea", "coffee", "lassi", "soft drinks", "shakes"),
@@ -84,17 +84,6 @@ def updated(value) -> datetime | None:
         return None
 
 
-def retry_seconds(header: str) -> int:
-    try:
-        return max(1, int(header))
-    except ValueError:
-        try:
-            retry_at = parsedate_to_datetime(header)
-            return max(1, ceil((retry_at - datetime.now(timezone.utc)).total_seconds()))
-        except (ValueError, TypeError, OverflowError):
-            return 60
-
-
 class IndiaRestros:
     def __init__(self, client: httpx.AsyncClient, ttl_seconds: int):
         self.client = client
@@ -128,7 +117,8 @@ class IndiaRestros:
             try:
                 async with self.connections:
                     self.reserve_request()
-                    response = await self.client.get(path, params=params)
+                    async with asyncio.timeout(REQUEST_TIMEOUT_SECONDS):
+                        response = await self.client.get(path, params=params)
                 if response.status_code == 429:
                     delay = retry_seconds(response.headers.get("Retry-After", "60"))
                     self.cooldown_until = max(self.cooldown_until, monotonic() + delay)
@@ -137,8 +127,8 @@ class IndiaRestros:
                     return {"menu": None}, datetime.now(timezone.utc)
                 response.raise_for_status()
                 break
-            except (httpx.RequestError, httpx.HTTPStatusError) as error:
-                retryable = isinstance(error, httpx.RequestError) or error.response.status_code >= 500
+            except (TimeoutError, httpx.RequestError, httpx.HTTPStatusError) as error:
+                retryable = not isinstance(error, httpx.HTTPStatusError) or error.response.status_code >= 500
                 if attempt or not retryable:
                     raise ProviderError("IndiaRestros is temporarily unavailable.") from error
                 await asyncio.sleep(0.25)

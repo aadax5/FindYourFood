@@ -6,7 +6,7 @@ BudgetBite is a location-aware food-combo generator. A user enters a budget, cho
 
 The initial audience is students and other budget-conscious users, with **₹100–₹200** as a common example range. The app must accept **any positive budget**, rather than enforcing that range.
 
-> **Project status:** Local MVP implemented. The Bhubaneswar demo runs from bundled fixtures. Live IndiaRestros searches are available, with limited menu coverage in the sampled area.
+> **Project status:** Production Hardening V1 is available in the workspace. The public demo profile uses bundled Bhubaneswar data and streets. Local development can still use IndiaRestros, with limited menu coverage in the sampled area.
 
 See [local development](#local-development) to start the app, then follow the [demo script](docs/demo.md). [PROGRESS.md](PROGRESS.md) records what has been verified.
 
@@ -30,6 +30,7 @@ See [local development](#local-development) to start the app, then follow the [d
 - [Milestones](#milestones)
 - [Acceptance criteria](#acceptance-criteria)
 - [Local development](#local-development)
+- [Public demo configuration](#public-demo-configuration)
 - [Testing strategy](#testing-strategy)
 - [Limitations and future work](#limitations-and-future-work)
 - [Data attribution and references](#data-attribution-and-references)
@@ -661,6 +662,7 @@ budgetbite/
 │   ├── data/
 │   │   └── demo/
 │   ├── requirements.txt
+│   ├── requirements-dev.txt
 │   └── .env.example
 ├── docs/
 ├── .gitignore
@@ -669,16 +671,20 @@ budgetbite/
 
 ### Backend setup
 
+Use Python 3.14.3 for the verified runtime and test dependency set.
+
 ```bash
 cd backend
 python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-.\.venv\Scripts\python.exe -m uvicorn app.main:app --reload --no-access-log
+.\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --reload --no-access-log --no-proxy-headers
 ```
 
 On macOS or Linux, replace `.\.venv\Scripts\python.exe` with `.venv/bin/python`. FastAPI listens on `http://127.0.0.1:8000`. The virtual environment keeps Python dependencies inside the project. Disabling HTTP access logging avoids recording coordinates from the nearby endpoint's query string.
 
 ### Frontend setup
+
+The verified frontend toolchain uses Node 24.13.1 and npm 11.8.0.
 
 ```bash
 cd frontend
@@ -691,28 +697,44 @@ Open [BudgetBite locally](http://127.0.0.1:5173/) and choose **Try Demo**. Vite 
 ### Verification commands
 
 - From `backend/`, run `.\.venv\Scripts\python.exe -m pytest -q`.
+- To run the backend hardening regression suite on its own, use `.\.venv\Scripts\python.exe -m pytest -q tests/test_production_hardening.py`.
 - From `frontend/`, run `npm test` and `npm run build`. The build checks TypeScript and writes production assets to `frontend/dist/`.
+- Run `npm audit` from `frontend/`. With `pip-audit` installed in a separate tooling environment, run `pip-audit --no-deps --disable-pip --strict -r requirements-dev.txt` from `backend/` to scan the runtime and test pins.
 
 ### Environment variables
 
-Copy `backend/.env.example` to `backend/.env` to override the defaults. Set the frontend API URL only when serving the API separately without the local proxy.
+Copy [backend/.env.example](backend/.env.example) to `backend/.env` to override local defaults. `INDIARESTROS_BASE_URL`, `INDIARESTROS_USER_AGENT`, `CACHE_TTL_SECONDS` and `DEMO_FALLBACK_ENABLED` configure live restaurant discovery. `WALKING_ROUTES_ENABLED` and `WALKING_ROUTER_BASE_URL` configure walking directions. The optional frontend `VITE_MAP_TILE_URL` sets the map tile template for live results. The bundled streets are used whenever a response is sourced from demo data.
+
+## Public demo configuration
+
+Use only hosting with billing disabled and stay within its included limits. If using Render Free, verify that the workspace has no payment method. Quota exhaustion then suspends service or disables builds. The demo runs on bundled files without a database, API key or paid add-on. [Render Free limits](https://render.com/docs/free)
+
+Set these variables on the backend. Replace the example origin with the exact HTTPS origin of the frontend. For same-origin hosting, set `CORS_ORIGINS` to an empty value. Separate multiple allowed origins with commas and omit trailing slashes.
 
 ```dotenv
-CORS_ORIGINS=http://localhost:5173,http://127.0.0.1:5173
-RESTAURANT_SOURCE_MODE=auto
-INDIARESTROS_BASE_URL=https://indiarestros.com/api/v1
-INDIARESTROS_USER_AGENT=BudgetBite/0.1
-CACHE_TTL_SECONDS=3600
-DEMO_FALLBACK_ENABLED=true
+RESTAURANT_SOURCE_MODE=demo
+WALKING_ROUTES_ENABLED=false
+DEMO_FALLBACK_ENABLED=false
+CORS_ORIGINS=https://budgetbite.example
+RATE_LIMIT_REQUESTS=12
+RATE_LIMIT_WINDOW_SECONDS=60
+RATE_LIMIT_CLIENT_IP_SOURCE=connection
+MAX_REQUEST_BODY_BYTES=16384
 ```
 
-Frontend `.env.example`:
+On a public Render web service, set `RATE_LIMIT_CLIENT_IP_SOURCE=render` to use the client IP supplied by Render's Cloudflare ingress. Use `connection` when requests reach Uvicorn directly. The limit is shared across nearby searches, combo generation and walking routes per client in one process. Use one worker for the demo. Rate windows reset on process restart. Health, presets and CORS preflights are exempt. POST bodies under `/api/v1/` have a 16 KiB default size limit and a 15-second read deadline. [Render ingress header behavior](https://render.com/articles/host-pocketbase-on-render)
 
-```dotenv
-VITE_API_BASE_URL=/api/v1
+From `backend/`, run `python -m pip install -r requirements.txt` with the verified Python version. Start the service with the hosting environment's port and use `/api/v1/health` for its health check.
+
+```sh
+python -m uvicorn app.main:app --host 0.0.0.0 --port "${PORT:-8000}" --workers 1 --no-access-log --no-proxy-headers
 ```
 
-The IndiaRestros documentation currently describes its read API as keyless. Do not invent or commit an API key. If another provider is added later, keep its credentials in backend environment variables and out of the frontend bundle.
+From `frontend/`, run `npm ci` and `npm run build`, and serve `dist/` over HTTPS. For a separate API origin, set `VITE_API_BASE_URL=https://budgetbite-api.example/api/v1` before building. For same-origin hosting, use the default `/api/v1` and route those requests to FastAPI.
+
+Demo mode always uses the Bhubaneswar fixtures and blocks walking requests, even if a client requests live results. The browser loads the bundled street map. Slow requests show a wake-up message after four seconds. API requests time out after 75 seconds, with an explicit retry for failed requests. The browser displays the wait time when the API returns `Retry-After`.
+
+After deployment approval, verify health reports `demo`, run the demo in the browser from the final frontend origin and confirm the bundled map loads. Check cross-origin preflights for the final allowlist, ingress client identification, and the first search after the backend wakes from idle.
 
 ## Testing strategy
 

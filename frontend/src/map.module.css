@@ -26,6 +26,7 @@
 .pin { display: grid; place-items: center; border: 2px solid white; border-radius: 50% 50% 50% 5px; color: white; background: #817c6f; box-shadow: 0 2px 5px #1c2a283b; font: 700 14px/1 system-ui; }
 .pin.active { background: #32553a; }
 .pin.cluster { border-radius: 50%; outline: 2px solid #7584726b; }
+.pin:focus-visible { outline: 3px solid #244c85; outline-offset: 3px; }
 .origin { border-radius: 50%; background: #4875aa; border: 2px solid white; box-shadow: 0 0 0 3px #4875aa40; }
 .clusterList { display: grid; gap: 3px; }
 .clusterList button { border: 0; padding: 6px; text-align: left; background: var(--tint); }

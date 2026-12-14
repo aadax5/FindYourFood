@@ -20,14 +20,15 @@ function manualCoordinates(latitude: string, longitude: string): Coordinates | n
 }
 
 function readableError(error: unknown) {
-  return error instanceof TypeError
-    ? "BudgetBite couldn’t reach the server. Check your connection and try again."
-    : error instanceof Error ? error.message : "Something went wrong. Try again.";
+  return error instanceof Error ? error.message : "Something went wrong. Try again.";
 }
 
 export default function App() {
   const [budget, setBudget] = useState("150");
   const [areas, setAreas] = useState<DemoArea[]>([]);
+  const [areasRetry, setAreasRetry] = useState(0);
+  const [areasError, setAreasError] = useState("");
+  const [areasSlow, setAreasSlow] = useState(false);
   const [locationChoice, setLocationChoice] = useState("");
   const [device, setDevice] = useState<Coordinates | null>(null);
   const [latitude, setLatitude] = useState("");
@@ -41,10 +42,13 @@ export default function App() {
   const [allowPartial, setAllowPartial] = useState(false);
   const [categories, setCategories] = useState<Category[]>(defaultCategories);
   const [loading, setLoading] = useState(false);
+  const [slow, setSlow] = useState(false);
   const [error, setError] = useState("");
+  const [retryDemo, setRetryDemo] = useState<boolean | null>(null);
   const [response, setResponse] = useState<ComboResponse | null>(null);
   const resultsHeading = useRef<HTMLHeadingElement>(null);
   const geoRevision = useRef(0);
+  const pendingSearch = useRef<AbortController | null>(null);
 
   useEffect(() => {
     if (response) {
@@ -55,11 +59,25 @@ export default function App() {
 
   useEffect(() => {
     const controller = new AbortController();
-    getDemoAreas(controller.signal).then(setAreas).catch(() => {});
+    setAreasError("");
+    const timer = window.setTimeout(() => setAreasSlow(true), 4000);
+    getDemoAreas(controller.signal).then((presets) => {
+      if (!controller.signal.aborted) setAreas(presets);
+    }).catch((problem) => {
+      if (!controller.signal.aborted) setAreasError(readableError(problem));
+    }).finally(() => {
+      window.clearTimeout(timer);
+      if (!controller.signal.aborted) setAreasSlow(false);
+    });
     return () => {
+      window.clearTimeout(timer);
       controller.abort();
-      geoRevision.current += 1;
     };
+  }, [areasRetry]);
+
+  useEffect(() => () => {
+    geoRevision.current += 1;
+    pendingSearch.current?.abort();
   }, []);
 
   function chooseLocation(value: string) {
@@ -98,7 +116,9 @@ export default function App() {
 
   async function generate(event?: FormEvent, demo = false) {
     event?.preventDefault();
+    if (pendingSearch.current) return;
     setError("");
+    setRetryDemo(null);
     const amount = budget.trim();
     if (!demo && !validBudget(amount)) {
       setError("Enter a positive INR amount with up to two decimal places.");
@@ -117,14 +137,19 @@ export default function App() {
       return;
     }
 
+    const controller = new AbortController();
+    pendingSearch.current = controller;
     setLoading(true);
+    setSlow(false);
+    const timer = window.setTimeout(() => setSlow(true), 4000);
     setResponse(null);
     try {
       if (demo || source === "demo") {
-        const presets = areas.length ? areas : await getDemoAreas();
+        const presets = areas.length ? areas : await getDemoAreas(controller.signal);
         const area = presets[0];
         if (!area) throw new Error("The demo preset is currently unavailable.");
         setAreas(presets);
+        setAreasError("");
         chooseLocation(area.id);
         location = area;
         setSource("demo");
@@ -139,12 +164,17 @@ export default function App() {
         source_mode: demo ? "demo" : source,
         allow_partial: allowPartial,
         limit: 30,
-      });
+      }, controller.signal);
       setResponse(result);
     } catch (problem) {
-      setError(readableError(problem));
+      if (!controller.signal.aborted) {
+        setError(readableError(problem));
+        setRetryDemo(demo);
+      }
     } finally {
-      setLoading(false);
+      window.clearTimeout(timer);
+      pendingSearch.current = null;
+      if (!controller.signal.aborted) setLoading(false);
     }
   }
 
@@ -191,6 +221,17 @@ export default function App() {
                     <span aria-hidden="true">◎</span> {locating ? "Finding location…" : "Use my location"}
                   </button>
                   {locationMessage && <p className={styles.muted} role="status">{locationMessage}</p>}
+                  {!areas.length && !loading && areasSlow && (
+                    <p className={styles.muted} role="status">Loading preset locations. The server may be waking up.</p>
+                  )}
+                  {!areas.length && !loading && areasError && (
+                    <div>
+                      <p className={styles.error} role="alert">{areasError}</p>
+                      <button type="button" className={styles.locationButton} onClick={() => setAreasRetry(areasRetry + 1)}>
+                        Retry preset locations
+                      </button>
+                    </div>
+                  )}
                   {(locationChoice === "device" || locationChoice === "manual") && source !== "demo" && (
                     <p className={styles.muted}>Live searches share the selected coordinates with IndiaRestros.</p>
                   )}
@@ -242,11 +283,19 @@ export default function App() {
                 </button>
               </div>
               {error && <p className={styles.error} role="alert">{error}</p>}
+              {error && retryDemo !== null && (
+                <button type="button" className={styles.locationButton} onClick={() => void generate(undefined, retryDemo)}>
+                  Retry search
+                </button>
+              )}
             </fieldset>
           </form>
           {(loading || response) && <section className={styles.results} aria-labelledby="results-title" aria-busy={loading}>
             <h2 id="results-title" ref={resultsHeading} tabIndex={-1}>Your combos</h2>
-            {loading && <p className={styles.empty} role="status">Finding combos for your budget…</p>}
+            {loading && <p className={styles.empty} role="status">{slow
+              ? "Still finding combos. The server may be waking up."
+              : "Finding combos for your budget…"}
+            </p>}
             {!loading && response && <ComboResults response={response} />}
           </section>}
         </div>

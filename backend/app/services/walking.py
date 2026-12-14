@@ -1,3 +1,4 @@
+from asyncio import timeout
 from collections import OrderedDict
 from math import ceil
 from time import monotonic
@@ -6,8 +7,10 @@ import httpx
 from fastapi import HTTPException
 from pydantic import BaseModel, Field, field_validator
 
-from app.providers.base import distance_m
+from app.providers.base import distance_m, retry_seconds
 from app.schemas.combos import Location
+
+REQUEST_TIMEOUT_SECONDS = 8
 
 
 class WalkingRequest(BaseModel):
@@ -49,15 +52,17 @@ class WalkingService:
                                 headers={"Retry-After": str(ceil(self.next_request - now))})
         self.next_request = now + 1.1
         try:
-            response = await self.client.get(
-                f"{self.base_url}/route/v1/driving/{coordinates}",
-                params={"overview": "full", "geometries": "geojson", "radiuses": ";".join(["75"] * len(stops))},
-                timeout=8,
-            )
+            async with timeout(REQUEST_TIMEOUT_SECONDS):
+                response = await self.client.get(
+                    f"{self.base_url}/route/v1/driving/{coordinates}",
+                    params={"overview": "full", "geometries": "geojson", "radiuses": ";".join(["75"] * len(stops))},
+                    timeout=REQUEST_TIMEOUT_SECONDS,
+                )
             if response.status_code == 429:
-                delay = response.headers.get("Retry-After", "60")
-                self.next_request = monotonic() + (int(delay) if delay.isdecimal() else 60)
-                raise HTTPException(429, "Walking directions are temporarily rate limited. Try again later.")
+                delay = retry_seconds(response.headers.get("Retry-After", "60"))
+                self.next_request = monotonic() + delay
+                raise HTTPException(429, "Walking directions are temporarily rate limited.",
+                                    headers={"Retry-After": str(delay)})
             if response.status_code in (200, 400) and response.json().get("code") in {"NoRoute", "NoSegment"}:
                 raise HTTPException(404, "No mapped walking path connects these restaurant locations.")
             response.raise_for_status()
@@ -72,7 +77,7 @@ class WalkingService:
             for endpoint, stop in zip((result.path[0], result.path[-1]), (stops[0], stops[-1])):
                 if distance_m(stop, endpoint.latitude, endpoint.longitude) > 80:
                     raise ValueError("Route is too far from a requested stop")
-        except (httpx.HTTPError, ValueError, IndexError, KeyError, TypeError, AttributeError) as error:
+        except (TimeoutError, httpx.HTTPError, ValueError, IndexError, KeyError, TypeError, AttributeError) as error:
             raise HTTPException(503, "Walking directions are unavailable. You can still explore the pins.") from error
         self.cache[coordinates] = (now + 3600, result)
         if len(self.cache) > 128:
