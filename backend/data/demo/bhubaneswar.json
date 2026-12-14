@@ -1,0 +1,79 @@
+{
+  "area": {
+    "id": "bhubaneswar",
+    "name": "Bhubaneswar, Odisha",
+    "latitude": 20.2961,
+    "longitude": 85.8245
+  },
+  "restaurants": [
+    {
+      "id": "demo-rice-counter",
+      "name": "Sample Rice Counter",
+      "latitude": 20.2985,
+      "longitude": 85.8240,
+      "items": [
+        ["main_course", "Dalma rice bowl", 7800, true],
+        ["main_course", "Chicken rice bowl", 10500, false],
+        ["drink", "Lemon water", 1800, true],
+        ["starter", "Crispy corn", 4200, true]
+      ]
+    },
+    {
+      "id": "demo-sweet-shop",
+      "name": "Sample Sweet Shop",
+      "latitude": 20.2940,
+      "longitude": 85.8281,
+      "items": [
+        ["dessert", "Chhena poda slice", 3500, true],
+        ["dessert", "Mini rasagola cup", 2400, true],
+        ["drink", "Rose milk", 3200, true],
+        ["snack", "Vegetable chop", 2200, true]
+      ]
+    },
+    {
+      "id": "demo-lunch-room",
+      "name": "Sample Lunch Room",
+      "latitude": 20.3021,
+      "longitude": 85.8238,
+      "items": [
+        ["main_course", "Vegetable thali", 9200, true],
+        ["dessert", "Rice kheer", 3100, true],
+        ["drink", "Masala chaas", 2000, true],
+        ["starter", "Paneer tikka bites", 6200, true]
+      ]
+    },
+    {
+      "id": "demo-roll-kitchen",
+      "name": "Sample Roll Kitchen",
+      "latitude": 20.293238,
+      "longitude": 85.830770,
+      "items": [
+        ["main_course", "Egg roll", 6900, false],
+        ["main_course", "Paneer kathi roll", 8400, true],
+        ["dessert", "Caramel custard", 2900, false],
+        ["drink", "Iced jaggery lime", 2600, true],
+        ["snack", "House savoury puff", 3400, null]
+      ]
+    },
+    {
+      "id": "demo-cafe",
+      "name": "Sample Garden Café",
+      "latitude": 20.3069,
+      "longitude": 85.8271,
+      "items": [
+        ["main_course", "Grilled paneer sandwich", 12800, true],
+        ["dessert", "Chocolate brownie", 4500, true],
+        ["drink", "Cold coffee", 4100, true],
+        ["other", "House dip", 900, true],
+        ["snack", "Seasonal pastry", null, null]
+      ]
+    },
+    {
+      "id": "demo-empty",
+      "name": "Sample Corner Diner",
+      "latitude": 20.2873,
+      "longitude": 85.8196,
+      "items": []
+    }
+  ]
+}
